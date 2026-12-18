@@ -90,6 +90,12 @@ func (c *Config) TokenPath() string {
 	return filepath.Join(c.DataDir, "trakt_token.json")
 }
 
+// DBPath is the SQLite database file.
+func (c *Config) DBPath() string { return filepath.Join(c.DataDir, "n2t.db") }
+
+// PhotoDir holds uploaded page photos.
+func (c *Config) PhotoDir() string { return filepath.Join(c.DataDir, "pages") }
+
 // EnsureDataDir creates DATA_DIR with owner-only permissions.
 func (c *Config) EnsureDataDir() error {
 	return os.MkdirAll(c.DataDir, 0o700)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -167,18 +168,25 @@ func TestRateLimitGivesUpEventually(t *testing.T) {
 	}
 }
 
-func TestServerErrorRetriedOnce(t *testing.T) {
+func TestServerErrorRetriedWithBackoff(t *testing.T) {
 	var calls atomic.Int32
 	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(503)
 		_, _ = w.Write([]byte(`{"error":{"code":503,"message":"overloaded"}}`))
 	})
+	var waits []time.Duration
+	c.OnWait = func(d time.Duration, reason string) {
+		waits = append(waits, d)
+		if !strings.Contains(reason, "busy (503)") {
+			t.Errorf("reason = %q", reason)
+		}
+	}
 	if _, err := c.ExtractPage(context.Background(), []byte{1}, nil); err == nil || !strings.Contains(err.Error(), "overloaded") {
 		t.Fatalf("err = %v", err)
 	}
-	if calls.Load() != 2 {
-		t.Fatalf("calls = %d, want 2", calls.Load())
+	if calls.Load() != 4 || fmt.Sprint(waits) != "[5s 10s 20s]" {
+		t.Fatalf("calls = %d waits = %v, want 4 calls with 5s/10s/20s waits", calls.Load(), waits)
 	}
 }
 

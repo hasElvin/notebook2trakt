@@ -178,3 +178,17 @@ func (c *Client) Me(ctx context.Context) (*User, error) {
 	}
 	return &out.User, nil
 }
+
+// Alias is an alternative (often regional) title of a movie.
+type Alias struct {
+	Title   string `json:"title"`
+	Country string `json:"country"`
+}
+
+// MovieAliases lists a movie's alternative titles, e.g. the US title
+// "Harry Potter and the Sorcerer's Stone" for Trakt's "…Philosopher's Stone".
+func (c *Client) MovieAliases(ctx context.Context, traktID int) ([]Alias, error) {
+	var out []Alias
+	_, err := c.do(ctx, request{method: http.MethodGet, path: "/movies/" + strconv.Itoa(traktID) + "/aliases"}, &out)
+	return out, err
+}

@@ -27,6 +27,8 @@ func commands() []command {
 		{"auth", "Log in to Trakt and save the token to DATA_DIR", runAuth},
 		{"search", `Search Trakt movies: n2t search "green mile"`, runSearch},
 		{"extract", "Print Gemini extraction JSON for a page photo", runExtract},
+		{"process", "Read a page photo, match it and save it for review (no Trakt writes)", runProcess},
+		{"pages", "List stored pages (-show N prints one page)", runPages},
 		{"add", "Add one movie to Trakt history (unknown date): n2t add --trakt 546", runAdd},
 		{"serve", "Start the web UI", runServe},
 		{"version", "Print the version", func(context.Context, *config.Config, []string) error {

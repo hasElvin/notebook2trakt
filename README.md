@@ -24,6 +24,8 @@ n2t auth                    # Trakt login (PKCE; --manual to paste the redirect 
 n2t search "green mile"     # list Trakt candidates
 n2t add --trakt <id>        # add one movie with unknown watch date (smoke test)
 n2t extract page.jpg        # Gemini reading of one photo (table; -json for raw JSON)
+n2t process page.jpg        # read + match + save a page for review (-page N, -replace); no Trakt writes
+n2t pages                   # list stored pages (-show N for one page)
 n2t serve                   # (milestone 5) web UI for your phone
 ```
 

@@ -567,3 +567,17 @@ func TestRetryAfterParsing(t *testing.T) {
 		}
 	}
 }
+
+func TestMovieAliases(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checkHeaders(t, r)
+		if r.URL.Path != "/movies/545/aliases" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`[{"title":"Harry Potter and the Sorcerer's Stone","country":"us"}]`))
+	}), nil)
+	got, err := c.MovieAliases(context.Background(), 545)
+	if err != nil || len(got) != 1 || got[0].Country != "us" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}

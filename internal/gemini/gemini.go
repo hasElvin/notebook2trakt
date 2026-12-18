@@ -30,6 +30,10 @@ const (
 	maxRateWait         = 90 * time.Second
 )
 
+// serverRetryWaits are the pauses before retrying a 5xx ("model is
+// experiencing high demand" is common on the free tier and usually brief).
+var serverRetryWaits = []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second}
+
 // Confidence levels returned by the model.
 const (
 	ConfidenceHigh   = "high"
@@ -103,7 +107,7 @@ func (c *Client) ExtractPage(ctx context.Context, jpeg []byte, prevContext []str
 	}
 
 	var lastErr error
-	invalidRetried, serverRetried, rateRetries := false, false, 0
+	invalidRetried, serverRetries, rateRetries := false, 0, 0
 	for {
 		text, model, err := c.generate(ctx, body)
 		if err == nil {
@@ -140,9 +144,13 @@ func (c *Client) ExtractPage(ctx context.Context, jpeg []byte, prevContext []str
 			if err := c.doSleep(ctx, wait); err != nil {
 				return nil, err
 			}
-		case ae.Status >= 500 && !serverRetried:
-			serverRetried = true
-			if err := c.doSleep(ctx, 2*time.Second); err != nil {
+		case ae.Status >= 500 && serverRetries < len(serverRetryWaits):
+			wait := serverRetryWaits[serverRetries]
+			serverRetries++
+			if c.OnWait != nil {
+				c.OnWait(wait, fmt.Sprintf("Gemini is busy (%d)", ae.Status))
+			}
+			if err := c.doSleep(ctx, wait); err != nil {
 				return nil, err
 			}
 		default:

@@ -69,6 +69,20 @@ go run ./cmd/n2t problems -skip 42                  # or: don't add it, just cle
 Other commands: `n2t extract page.jpg` (Gemini output for one photo), `n2t process page.jpg`
 (read and match one page), `n2t pages` (stored pages).
 
+## Coming back later
+
+- **Trakt login expired?** The token lasts 7 days and refreshes automatically while you use
+  the tool. After a long break, run `go run ./cmd/n2t auth` again.
+- **Gemini model retired?** Model names change often. List the current ones with
+  `curl -H "x-goog-api-key: $GEMINI_API_KEY" https://generativelanguage.googleapis.com/v1beta/models`
+  and set a Flash/Flash-Lite model that takes images in `.env` as `GEMINI_MODEL=…`.
+  Check it on one page first: `go run ./cmd/n2t extract 1.jpg`.
+- **"Gemini is busy (503)"** is normal on the free tier. The tool retries, and if it still
+  stops, re-run with `-resume`.
+- **Starting a new notebook?** Pages are keyed by number, so use a fresh data folder:
+  `DATA_DIR=./data-notebook2 go run ./cmd/n2t …`. Copy `data/trakt_token.json` into that
+  folder first, or run `auth` again.
+
 ## Development
 
 ```bash

@@ -1,0 +1,20 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Local data: SQLite DB, OAuth token, page photos
+data/
+*.db
+*.db-*
+
+# Build output
+/bin/
+/dist/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+*.log

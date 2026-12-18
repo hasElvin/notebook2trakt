@@ -32,8 +32,9 @@ type Config struct {
 	TraktAPIURL       string // override for tests / staging
 	TraktAuthURL      string // override for tests / staging
 
-	GeminiAPIKey string
-	GeminiModel  string
+	GeminiAPIKey   string
+	GeminiModel    string
+	GeminiThinking string // thinking level for Gemini 3 models
 
 	ListenAddr  string
 	DataDir     string
@@ -57,6 +58,7 @@ func Load(envPath string) (*Config, error) {
 		TraktAuthURL:      strings.TrimRight(env("TRAKT_AUTH_URL", DefaultTraktAuthURL), "/"),
 		GeminiAPIKey:      env("GEMINI_API_KEY", ""),
 		GeminiModel:       env("GEMINI_MODEL", ""),
+		GeminiThinking:    env("GEMINI_THINKING", ""),
 		ListenAddr:        env("LISTEN_ADDR", DefaultListenAddr),
 		DataDir:           env("DATA_DIR", DefaultDataDir),
 		AppPassword:       env("APP_PASSWORD", ""),

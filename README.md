@@ -23,7 +23,7 @@ Trakt history are skipped.
 n2t auth                    # Trakt login (PKCE; --manual to paste the redirect URL; --device needs a client secret)
 n2t search "green mile"     # list Trakt candidates
 n2t add --trakt <id>        # add one movie with unknown watch date (smoke test)
-n2t extract page.jpg        # (milestone 3) Gemini extraction for one photo
+n2t extract page.jpg        # Gemini reading of one photo (table; -json for raw JSON)
 n2t serve                   # (milestone 5) web UI for your phone
 ```
 

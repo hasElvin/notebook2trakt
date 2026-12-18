@@ -97,10 +97,6 @@ func usage(fs *flag.FlagSet) {
 
 var errNotYet = errors.New("not implemented yet")
 
-func runExtract(context.Context, *config.Config, []string) error {
-	return fmt.Errorf("extract: %w (milestone 3)", errNotYet)
-}
-
 func runServe(context.Context, *config.Config, []string) error {
 	return fmt.Errorf("serve: %w (milestone 5)", errNotYet)
 }

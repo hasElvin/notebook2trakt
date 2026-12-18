@@ -45,7 +45,7 @@ func newService(cfg *config.Config) (*app.Service, func(), error) {
 	svc := &app.Service{
 		Store:         st,
 		Extractor:     g,
-		Watched:       d.client,
+		Trakt:         d.client,
 		Matcher:       &matcher.Matcher{Trakt: d.client},
 		PhotoDir:      cfg.PhotoDir(),
 		WatchedMaxAge: watchedMaxAge,
@@ -221,6 +221,6 @@ func printPage(ctx context.Context, st *store.Store, p *store.Page) error {
 			}
 		}
 	}
-	fmt.Println("\nNothing was sent to Trakt. Syncing comes with the web UI (milestone 5).")
+	fmt.Println("\nNothing was sent to Trakt. `n2t batch FOLDER` adds the matches (it asks first).")
 	return nil
 }

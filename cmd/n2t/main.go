@@ -27,10 +27,11 @@ func commands() []command {
 		{"auth", "Log in to Trakt and save the token to DATA_DIR", runAuth},
 		{"search", `Search Trakt movies: n2t search "green mile"`, runSearch},
 		{"extract", "Print Gemini extraction JSON for a page photo", runExtract},
-		{"process", "Read a page photo, match it and save it for review (no Trakt writes)", runProcess},
+		{"batch", "Process a folder of pages (1.jpg, 2.jpg, …) in order and add matches to Trakt", runBatch},
+		{"problems", "List lines that need your attention (-csv FILE, -skip ITEM)", runProblems},
+		{"process", "Read and match one page photo, without adding anything", runProcess},
 		{"pages", "List stored pages (-show N prints one page)", runPages},
-		{"add", "Add one movie to Trakt history (unknown date): n2t add --trakt 546", runAdd},
-		{"serve", "Start the web UI", runServe},
+		{"add", "Add one movie to Trakt history (unknown date): n2t add --trakt 546 [-item ITEM]", runAdd},
 		{"version", "Print the version", func(context.Context, *config.Config, []string) error {
 			fmt.Println("n2t", version)
 			return nil
@@ -95,10 +96,4 @@ func usage(fs *flag.FlagSet) {
 	}
 	_, _ = fmt.Fprintln(out, "\nGlobal flags:")
 	fs.PrintDefaults()
-}
-
-var errNotYet = errors.New("not implemented yet")
-
-func runServe(context.Context, *config.Config, []string) error {
-	return fmt.Errorf("serve: %w (milestone 5)", errNotYet)
 }

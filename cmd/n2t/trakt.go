@@ -18,7 +18,9 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/hasElvin/notebook2trakt/internal/app"
 	"github.com/hasElvin/notebook2trakt/internal/config"
+	"github.com/hasElvin/notebook2trakt/internal/store"
 	"github.com/hasElvin/notebook2trakt/internal/trakt"
 )
 
@@ -316,6 +318,7 @@ func runAdd(ctx context.Context, cfg *config.Config, args []string) error {
 	fs := flag.NewFlagSet("add", flag.ContinueOnError)
 	id := fs.Int("trakt", 0, "Trakt movie ID to add (see `n2t search`)")
 	yes := fs.Bool("yes", false, "don't ask for confirmation")
+	itemID := fs.Int64("item", 0, "problem item this resolves (see `n2t problems`)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -346,7 +349,7 @@ func runAdd(ctx context.Context, cfg *config.Config, args []string) error {
 	}
 	if watched[m.IDs.Trakt] {
 		fmt.Printf("⏭  %s is already in your history — skipped (no extra play added).\n", label)
-		return nil
+		return markResolved(ctx, cfg, *itemID, m)
 	}
 
 	if !*yes {
@@ -366,5 +369,23 @@ func runAdd(ctx context.Context, cfg *config.Config, args []string) error {
 		return fmt.Errorf("trakt did not find movie IDs %v", nf)
 	}
 	fmt.Printf("✅ Added %d movie(s): %s\n", res.Added.Movies, label)
+	return markResolved(ctx, cfg, *itemID, m)
+}
+
+// markResolved records a problem item as added, if -item was given.
+func markResolved(ctx context.Context, cfg *config.Config, itemID int64, m *trakt.Movie) error {
+	if itemID == 0 {
+		return nil
+	}
+	st, err := store.Open(cfg.DBPath())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	svc := &app.Service{Store: st}
+	if err := svc.MarkItemAdded(ctx, itemID, m.IDs.Trakt, m.Title, m.Year); err != nil {
+		return err
+	}
+	fmt.Printf("Item %d marked as resolved.\n", itemID)
 	return nil
 }

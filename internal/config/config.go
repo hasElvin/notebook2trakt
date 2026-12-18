@@ -15,7 +15,6 @@ import (
 
 // Defaults for optional settings.
 const (
-	DefaultListenAddr  = "0.0.0.0:8080"
 	DefaultDataDir     = "./data"
 	DefaultRedirectURI = "http://localhost:8080/auth/callback"
 	DefaultTraktAPIURL = "https://api.trakt.tv"
@@ -36,9 +35,7 @@ type Config struct {
 	GeminiModel    string
 	GeminiThinking string // thinking level for Gemini 3 models
 
-	ListenAddr  string
-	DataDir     string
-	AppPassword string
+	DataDir string
 }
 
 // Load reads the .env file at envPath (if it exists) into the process
@@ -59,9 +56,7 @@ func Load(envPath string) (*Config, error) {
 		GeminiAPIKey:      env("GEMINI_API_KEY", ""),
 		GeminiModel:       env("GEMINI_MODEL", ""),
 		GeminiThinking:    env("GEMINI_THINKING", ""),
-		ListenAddr:        env("LISTEN_ADDR", DefaultListenAddr),
 		DataDir:           env("DATA_DIR", DefaultDataDir),
-		AppPassword:       env("APP_PASSWORD", ""),
 	}
 	return c, nil
 }

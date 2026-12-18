@@ -1,46 +1,84 @@
 # notebook2trakt
 
 Turn photos of handwritten movie lists (notebook pages) into "watched" entries on
-[Trakt](https://trakt.tv), with an unknown watch date. Uses Gemini (free tier) to read
-the handwriting and the Trakt API to match and add movies. Movies already in your
-Trakt history are skipped.
+[Trakt](https://trakt.tv), with an unknown watch date.
 
-> Work in progress. See [PLAN.md](PLAN.md) for the full spec and milestones.
+Gemini (free tier) reads the handwriting, including shorthand like "Harry Potter 3".
+Each line is matched against Trakt, and movies already in your history are skipped.
+Anything uncertain is kept in a local list for you to check by hand.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Folder: 1.jpg, 2.jpg, …] -->|page order| B[Fix rotation, resize,<br/>strip EXIF/GPS]
+    B --> C[Gemini: read lines<br/>→ title + year JSON]
+    C --> D[Match on Trakt<br/>title · year · aliases]
+    D -->|confident| E[Ready to add]
+    D -->|uncertain / not found| F[Problems list]
+    D -->|in your history / duplicate| G[Skipped]
+    E -->|you confirm once| H[Trakt history<br/>watched_at: unknown]
+```
+
+- Pages are processed **in order**. Each page gets the end of the previous one as context,
+  so a series can continue across a page break.
+- A line counts as **matched** only when one Trakt movie has the same (normalized) title,
+  the year matches within ±1, and Gemini was confident. Regional titles are checked too,
+  e.g. "Sorcerer's Stone" vs "Philosopher's Stone".
+- Everything else (unclear handwriting, ambiguous titles, no result) goes to the
+  **problems** list, stored in a local SQLite database.
+- Just before adding, your Trakt history is fetched again. A movie that is already
+  there never gets a second play.
 
 ## Setup
 
 1. Install Go (version in `go.mod`).
 2. `cp .env.example .env` and fill in:
-   - `TRAKT_CLIENT_ID` from your Trakt API app. Add `http://localhost:8080/auth/callback`
-     as a Redirect URI in the app settings.
-   - `GEMINI_API_KEY` from <https://aistudio.google.com/apikey>.
-3. `go run ./cmd/n2t auth` to connect your Trakt account. The token is stored in
-   `data/trakt_token.json` (gitignored, mode 0600).
+   - `TRAKT_CLIENT_ID`: create an API app on Trakt and add
+     `http://localhost:8080/auth/callback` as its Redirect URI. PKCE apps have no client secret.
+   - `GEMINI_API_KEY`: from <https://aistudio.google.com/apikey>.
+3. Connect your Trakt account: `go run ./cmd/n2t auth`.
+   The token is stored in `data/trakt_token.json` (gitignored, mode 0600).
 
-## Commands
+## Usage
 
+Put the page photos in one folder, named by page number: `1.jpg`, `2.jpg`, `3.jpg`, …
+
+```bash
+go run ./cmd/n2t batch -dry-run ~/Downloads/notebook   # read + match everything, add nothing
+go run ./cmd/n2t batch ~/Downloads/notebook            # same, then asks once before adding
+go run ./cmd/n2t problems                              # lines that need your attention
 ```
-n2t auth                    # Trakt login (PKCE; --manual to paste the redirect URL; --device needs a client secret)
-n2t search "green mile"     # list Trakt candidates
-n2t add --trakt <id>        # add one movie with unknown watch date (smoke test)
-n2t extract page.jpg        # Gemini reading of one photo (table; -json for raw JSON)
-n2t process page.jpg        # read + match + save a page for review (-page N, -replace); no Trakt writes
-n2t pages                   # list stored pages (-show N for one page)
-n2t serve                   # (milestone 5) web UI for your phone
+
+`batch` can be stopped and re-run at any time. Pages finished in an earlier run are not
+read again, and `-redo 3,7` re-reads specific pages that haven't been added yet.
+
+Fixing a problem line:
+
+```bash
+go run ./cmd/n2t search "harry potter prisoner"     # find the Trakt ID
+go run ./cmd/n2t add --trakt 547 -item 42           # add it and mark problem 42 as solved
+go run ./cmd/n2t problems -skip 42                  # or: don't add it, just clear it
 ```
+
+Other commands: `n2t extract page.jpg` (Gemini output for one photo), `n2t process page.jpg`
+(read and match one page), `n2t pages` (stored pages).
 
 ## Development
 
-```
+```bash
 make test    # go test -race ./...
 make lint    # go vet + golangci-lint
+make build   # bin/n2t (pure Go, CGO_ENABLED=0)
 make hooks   # gitleaks pre-commit hook (brew install gitleaks)
 ```
 
-Secrets live only in `.env` (gitignored). CI runs gitleaks on every push.
+Secrets live only in `.env`. Page photos, the database and the token stay in `data/`,
+and private sample photos go in `testdata/private/`. All of these are gitignored, and
+CI runs gitleaks on every push.
 
 ## Privacy
 
-Page photos are sent to Google's Gemini API. On the free tier Google may use
-requests to improve its products. That's fine for this project's data
-(handwritten movie titles), but don't send pages that contain anything else.
+Page photos are sent to Google's Gemini API, after rotation, resizing and removal of
+EXIF/GPS metadata. On the free tier Google may use requests to improve its products.
+That's fine for handwritten movie titles, but don't photograph anything else on the page.

@@ -35,6 +35,7 @@ const (
 	ItemApproved       = "approved"
 	ItemAdded          = "added"
 	ItemFailed         = "failed"
+	ItemSkipped        = "skipped" // user decided not to add it
 )
 
 // ErrNotFound is returned when a row does not exist.

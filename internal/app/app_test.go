@@ -39,6 +39,33 @@ func (f *fakeExtractor) ExtractPage(_ context.Context, jpg []byte, prev []string
 type fakeTrakt struct {
 	watched      map[int]bool
 	watchedCalls int
+	notFound     map[int]bool
+	added        []int // accepted by Trakt
+	sent         []int // everything sent to Trakt
+	addErr       error
+}
+
+func (f *fakeTrakt) Movie(_ context.Context, id string) (*trakt.Movie, error) {
+	return &trakt.Movie{Title: "Movie " + id, Year: 2000}, nil
+}
+
+func (f *fakeTrakt) AddMoviesToHistory(_ context.Context, ids []int) (*trakt.HistoryResult, error) {
+	if f.addErr != nil {
+		return nil, f.addErr
+	}
+	f.sent = append(f.sent, ids...)
+	res := &trakt.HistoryResult{}
+	for _, id := range ids {
+		if f.notFound[id] {
+			res.NotFound.Movies = append(res.NotFound.Movies, struct {
+				IDs trakt.IDs `json:"ids"`
+			}{IDs: trakt.IDs{Trakt: id}})
+			continue
+		}
+		f.added = append(f.added, id)
+		res.Added.Movies++
+	}
+	return res, nil
 }
 
 func (f *fakeTrakt) WatchedSet(context.Context) (map[int]bool, error) {
@@ -80,7 +107,7 @@ func newService(t *testing.T, ex *fakeExtractor, ft *fakeTrakt) *Service {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	return &Service{
-		Store: st, Extractor: ex, Watched: ft, Matcher: &matcher.Matcher{Trakt: ft},
+		Store: st, Extractor: ex, Trakt: ft, Matcher: &matcher.Matcher{Trakt: ft},
 		PhotoDir: filepath.Join(dir, "pages"), WatchedMaxAge: 10 * time.Minute,
 	}
 }

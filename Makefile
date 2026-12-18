@@ -3,10 +3,7 @@ PKG      := ./cmd/n2t
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 
-.PHONY: run test lint vet build build-arm64 build-all hooks clean
-
-run: ## Start the web UI
-	go run $(PKG) serve
+.PHONY: test lint vet build build-arm64 hooks clean
 
 test: ## Run unit tests with the race detector
 	go test -race ./...

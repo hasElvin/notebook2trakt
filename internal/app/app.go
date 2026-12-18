@@ -1,7 +1,7 @@
 // Package app ties the pieces together: store a page photo, read it with
 // Gemini, match the lines against Trakt and save the result. Both the CLI
-// and the web UI use it. Nothing here writes to Trakt; syncing is a
-// separate, explicit step.
+// and the web UI use it. Only SyncPage and ChooseMovie (for a page that is
+// already synced) write to Trakt, and only after an explicit user action.
 package app
 
 import (
@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/hasElvin/notebook2trakt/internal/gemini"
@@ -28,16 +29,20 @@ type Extractor interface {
 	ExtractPage(ctx context.Context, jpeg []byte, prevContext []string) (*gemini.PageResult, error)
 }
 
-// WatchedSource loads the user's watched movies (implemented by *trakt.Client).
-type WatchedSource interface {
+// TraktAPI is the part of the Trakt client the app needs (implemented by
+// *trakt.Client).
+type TraktAPI interface {
 	WatchedSet(ctx context.Context) (map[int]bool, error)
+	Movie(ctx context.Context, id string) (*trakt.Movie, error)
+	SearchMovies(ctx context.Context, query string, limit int) ([]trakt.SearchResult, error)
+	AddMoviesToHistory(ctx context.Context, traktIDs []int) (*trakt.HistoryResult, error)
 }
 
 // Service is the application core.
 type Service struct {
 	Store     *store.Store
 	Extractor Extractor
-	Watched   WatchedSource
+	Trakt     TraktAPI
 	Matcher   *matcher.Matcher
 	PhotoDir  string
 
@@ -46,6 +51,9 @@ type Service struct {
 	WatchedMaxAge time.Duration
 
 	now func() time.Time
+	// writeMu serialises item changes and Trakt writes, so a double tap on
+	// "sync" can never add a movie twice.
+	writeMu sync.Mutex
 }
 
 // ErrPageExists means a page with that number was already added.
@@ -68,7 +76,7 @@ func (s *Service) WatchedSet(ctx context.Context, force bool) (map[int]bool, err
 	if !force && !at.IsZero() && s.clock().Sub(at) < s.WatchedMaxAge {
 		return set, nil
 	}
-	fresh, err := s.Watched.WatchedSet(ctx)
+	fresh, err := s.Trakt.WatchedSet(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load watched movies from Trakt: %w", err)
 	}
@@ -78,9 +86,23 @@ func (s *Service) WatchedSet(ctx context.Context, force bool) (map[int]bool, err
 	return fresh, nil
 }
 
-// AddPage stores a new page photo and processes it. The photo is saved
-// already rotated, resized and stripped of EXIF/GPS metadata.
+// AddPage stores a new page photo and processes it right away (CLI).
 func (s *Service) AddPage(ctx context.Context, pageNo int, photo io.Reader) (*store.Page, error) {
+	page, err := s.SavePage(ctx, pageNo, photo)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ProcessPage(ctx, page.ID); err != nil {
+		// The page is kept with status "error" so it can be re-run.
+		return page, err
+	}
+	return s.Store.GetPage(ctx, page.ID)
+}
+
+// SavePage stores a new page photo with status "uploaded" without
+// processing it (the web UI processes pages in the background). The photo
+// is saved already rotated, resized and stripped of EXIF/GPS metadata.
+func (s *Service) SavePage(ctx context.Context, pageNo int, photo io.Reader) (*store.Page, error) {
 	if pageNo <= 0 {
 		return nil, errors.New("page number must be 1 or more")
 	}
@@ -107,11 +129,7 @@ func (s *Service) AddPage(ctx context.Context, pageNo int, photo io.Reader) (*st
 		_ = os.Remove(path)
 		return nil, err
 	}
-	if err := s.ProcessPage(ctx, page.ID); err != nil {
-		// The page is kept with status "error" so it can be re-run.
-		return page, err
-	}
-	return s.Store.GetPage(ctx, page.ID)
+	return page, nil
 }
 
 // FindPage returns the page with this notebook number, or nil.
@@ -235,6 +253,6 @@ func (s *Service) PageImage(ctx context.Context, pageID int64) ([]byte, error) {
 // compile-time checks that the real clients fit the interfaces.
 var (
 	_ Extractor        = (*gemini.Client)(nil)
-	_ WatchedSource    = (*trakt.Client)(nil)
+	_ TraktAPI         = (*trakt.Client)(nil)
 	_ matcher.Searcher = (*trakt.Client)(nil)
 )

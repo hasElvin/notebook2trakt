@@ -50,8 +50,13 @@ go run ./cmd/n2t batch ~/Downloads/notebook            # same, then asks once be
 go run ./cmd/n2t problems                              # lines that need your attention
 ```
 
-`batch` can be stopped and re-run at any time. Pages finished in an earlier run are not
-read again, and `-redo 3,7` re-reads specific pages that haven't been added yet.
+`batch` prints every line of every page as it goes (✅ will be added, ⏭ already watched or
+duplicate, ⚠️ problem). It then lists all movies to add, asks once, and prints each movie
+it actually added.
+
+Every run reads all pages again, except pages already added to Trakt. If a run is
+interrupted (for example, Gemini stays busy), continue with `-resume`, which skips the
+pages already read.
 
 Fixing a problem line:
 

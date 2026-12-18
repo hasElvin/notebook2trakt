@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,15 +22,17 @@ func runBatch(ctx context.Context, cfg *config.Config, args []string) error {
 	fs := flag.NewFlagSet("batch", flag.ContinueOnError)
 	dryRun := fs.Bool("dry-run", false, "read and match all pages, but don't add anything to Trakt")
 	yes := fs.Bool("yes", false, "add to Trakt without asking")
-	redo := fs.String("redo", "", "comma-separated page numbers to read again (only pages not yet added to Trakt)")
+	resume := fs.Bool("resume", false, "don't re-read pages that an earlier run already read (continue after an interruption)")
 	fs.Usage = func() {
-		_, _ = fmt.Fprint(fs.Output(), `Usage: n2t batch [-dry-run] [-yes] [-redo 3,7] FOLDER
+		_, _ = fmt.Fprint(fs.Output(), `Usage: n2t batch [-dry-run] [-yes] [-resume] FOLDER
 
 Processes FOLDER/1.jpg, 2.jpg, 3.jpg … in page order: reads each page with
-Gemini and matches it against Trakt. Pages done in an earlier run are skipped,
-so the command can simply be run again after an interruption. At the end it
-asks once before adding the confident matches to Trakt (unknown watch date)
-and lists every line that needs your attention.
+Gemini, matches every line against Trakt and shows the result line by line.
+At the end it lists the movies it will add and asks once before adding them
+to Trakt (watch date unknown), then lists every line that needs your attention.
+
+Every run reads all pages again, except pages already added to Trakt.
+Use -resume after an interruption to skip pages that were already read.
 
 `)
 		fs.PrintDefaults()
@@ -42,10 +43,6 @@ and lists every line that needs your attention.
 	if fs.NArg() != 1 {
 		fs.Usage()
 		return errors.New("batch: the folder with the page photos is required")
-	}
-	redoPages, err := parseIntList(*redo)
-	if err != nil {
-		return fmt.Errorf("-redo: %w", err)
 	}
 
 	files, warnings, err := app.ScanFolder(fs.Arg(0))
@@ -65,11 +62,19 @@ and lists every line that needs your attention.
 	}
 	defer closeFn()
 
-	fmt.Printf("Found %d pages (%d–%d) in %s\n\n", len(files), files[0].PageNo, files[len(files)-1].PageNo, fs.Arg(0))
+	if !*resume {
+		// Start over for every page not yet on Trakt, so duplicates across
+		// pages are judged only against pages read in this run.
+		if err := clearUnsyncedPages(ctx, svc, files); err != nil {
+			return err
+		}
+	}
+
+	fmt.Printf("Found %d pages (%d–%d) in %s\n", len(files), files[0].PageNo, files[len(files)-1].PageNo, fs.Arg(0))
 	for _, f := range files {
-		if err := batchPage(ctx, svc, f, slices.Contains(redoPages, f.PageNo)); err != nil {
+		if err := batchPage(ctx, svc, f); err != nil {
 			fmt.Printf("\n⛔ Stopped at page %d: %v\n", f.PageNo, err)
-			fmt.Println("Finished pages are saved. Run the same command again to continue from here.")
+			fmt.Println("Pages read so far are saved. Run the same command with -resume to continue from this page.")
 			return errors.New("batch stopped")
 		}
 	}
@@ -94,34 +99,81 @@ and lists every line that needs your attention.
 				return err
 			}
 		default:
-			fmt.Println("Not added. Run the same command again when you're ready (pages won't be read again).")
+			fmt.Println("Not added. Run again when you're ready (add -resume to skip reading the pages again).")
 		}
 	}
 
 	return reportProblems(ctx, svc, cfg)
 }
 
-// batchPage reads and matches one page unless it was already done.
-func batchPage(ctx context.Context, svc *app.Service, f app.PageFile, redo bool) error {
+// clearUnsyncedPages deletes stored pages of this folder that have nothing
+// on Trakt yet, so they are read fresh.
+func clearUnsyncedPages(ctx context.Context, svc *app.Service, files []app.PageFile) error {
+	for _, f := range files {
+		existing, err := svc.FindPage(ctx, f.PageNo)
+		if err != nil {
+			return err
+		}
+		if existing == nil {
+			continue
+		}
+		onTrakt, err := pageOnTrakt(ctx, svc, existing)
+		if err != nil {
+			return err
+		}
+		if !onTrakt {
+			if err := svc.DeletePage(ctx, existing.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// pageOnTrakt reports whether any of the page's movies were already added.
+func pageOnTrakt(ctx context.Context, svc *app.Service, p *store.Page) (bool, error) {
+	if p.Status == store.PageSynced {
+		return true, nil
+	}
+	items, err := svc.Store.ListItems(ctx, p.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, it := range items {
+		if it.Status == store.ItemAdded {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// batchPage reads and matches one page, unless it is already on Trakt or
+// was read earlier (with -resume), and prints every line.
+func batchPage(ctx context.Context, svc *app.Service, f app.PageFile) error {
+	fmt.Println()
 	existing, err := svc.FindPage(ctx, f.PageNo)
 	if err != nil {
 		return err
 	}
 	if existing != nil {
-		done := existing.Status == store.PageExtracted || existing.Status == store.PageSynced
-		switch {
-		case existing.Status == store.PageSynced && redo:
-			fmt.Printf("Page %-3d already added to Trakt, can't redo — skipped\n", f.PageNo)
-			return nil
-		case done && !redo:
+		onTrakt, err := pageOnTrakt(ctx, svc, existing)
+		if err != nil {
+			return err
+		}
+		if onTrakt || existing.Status == store.PageExtracted {
 			items, err := svc.Store.ListItems(ctx, existing.ID)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Page %-3d done earlier — %s\n", f.PageNo, pageSummary(items))
+			why := "read earlier (-resume)"
+			if onTrakt {
+				why = "already added to Trakt earlier — not read again"
+			}
+			fmt.Printf("Page %d: %s — %s\n", f.PageNo, why, pageSummary(items))
+			printPageItems(items)
 			return nil
 		}
-		// Failed, interrupted or redo: start this page over.
+		// Failed or interrupted earlier: start this page over.
 		if err := svc.DeletePage(ctx, existing.ID); err != nil {
 			return err
 		}
@@ -136,18 +188,46 @@ func batchPage(ctx context.Context, svc *app.Service, f app.PageFile, redo bool)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Page %-3d reading %s … ", f.PageNo, filepath.Base(f.Path))
+	fmt.Printf("Page %d: reading %s …\n", f.PageNo, filepath.Base(f.Path))
 	start := time.Now()
 	if err := svc.ProcessPage(ctx, page.ID); err != nil {
-		fmt.Println("failed")
 		return err
 	}
 	items, err := svc.Store.ListItems(ctx, page.ID)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s (%s)\n", pageSummary(items), time.Since(start).Round(100*time.Millisecond))
+	fmt.Printf("Page %d: %s (%s)\n", f.PageNo, pageSummary(items), time.Since(start).Round(100*time.Millisecond))
+	printPageItems(items)
 	return nil
+}
+
+// printPageItems shows every line of a page with what will happen to it.
+func printPageItems(items []store.Item) {
+	for _, it := range items {
+		line := fmt.Sprintf("  %-4s", "#"+intPtr(it.LineNo))
+		movie := ""
+		if it.TraktID != nil {
+			movie = fmt.Sprintf("%s (%s)", it.TraktTitle, intPtr(it.TraktYear))
+		}
+		switch it.Status {
+		case store.ItemMatched, store.ItemApproved:
+			fmt.Printf("%s ✅ %s\n", line, movie)
+		case store.ItemAdded:
+			fmt.Printf("%s 📺 %s — added to Trakt\n", line, movie)
+		case store.ItemAlreadyWatched, store.ItemSkipped:
+			fmt.Printf("%s ⏭  %s — %s\n", line, movie, it.Note)
+		default:
+			msg := fmt.Sprintf("%s ⚠️  %q — %s", line, it.RawText, problemLabels[it.Status])
+			if it.Note != "" {
+				msg += ": " + it.Note
+			}
+			if movie != "" {
+				msg += fmt.Sprintf(" (best guess: %s)", movie)
+			}
+			fmt.Println(msg)
+		}
+	}
 }
 
 func pageSummary(items []store.Item) string {
@@ -181,17 +261,19 @@ func pageSummary(items []store.Item) string {
 }
 
 func syncAndReport(ctx context.Context, svc *app.Service) error {
-	fmt.Println("Adding to Trakt…")
+	fmt.Println("\nAdding to Trakt…")
 	res, err := svc.SyncAll(ctx)
 	if res != nil {
-		fmt.Printf("✅ Added %d movies.", len(res.Added))
-		if n := len(res.AlreadyWatched); n > 0 {
-			fmt.Printf(" %d were already in your history or duplicates, skipped.", n)
+		for _, it := range res.Added {
+			fmt.Printf("  ✅ added      p%-3d %-5s %s (%s)\n", it.PageNo, "#"+intPtr(it.LineNo), it.TraktTitle, intPtr(it.TraktYear))
 		}
-		if n := len(res.NotFound); n > 0 {
-			fmt.Printf(" %d not recognised by Trakt (listed under problems).", n)
+		for _, it := range res.AlreadyWatched {
+			fmt.Printf("  ⏭  skipped    p%-3d %-5s %s (%s) — %s\n", it.PageNo, "#"+intPtr(it.LineNo), it.TraktTitle, intPtr(it.TraktYear), it.Note)
 		}
-		fmt.Println()
+		for _, it := range res.NotFound {
+			fmt.Printf("  ⚠️  rejected   p%-3d %-5s %s (%s) — %s\n", it.PageNo, "#"+intPtr(it.LineNo), it.TraktTitle, intPtr(it.TraktYear), it.Note)
+		}
+		fmt.Printf("Done: %d added, %d skipped, %d rejected by Trakt.\n", len(res.Added), len(res.AlreadyWatched), len(res.NotFound))
 	}
 	return err
 }
@@ -320,19 +402,4 @@ func writeProblemsCSV(ctx context.Context, svc *app.Service, path string) error 
 		return err
 	}
 	return f.Close()
-}
-
-func parseIntList(s string) ([]int, error) {
-	var out []int
-	for _, p := range strings.Split(s, ",") {
-		if p = strings.TrimSpace(p); p == "" {
-			continue
-		}
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return nil, fmt.Errorf("%q is not a page number", p)
-		}
-		out = append(out, n)
-	}
-	return out, nil
 }
